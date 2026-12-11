@@ -4,7 +4,7 @@ set -euo pipefail
 fail() { echo "::error::$1"; exit 1; }
 
 [ -f /etc/apt/apt.conf.d/99github-actions-hacks ] || fail "the apt settings were not written"
-[ "$(apt-config dump --format '%v%n' Acquire::Languages)" = none ] || fail "apt still downloads translations"
+apt-config dump | grep -qx 'Acquire::Languages "none";' || fail "apt does not pick up Acquire::Languages"
 echo "ok: apt picks up the settings"
 
 skipped=$(find /var/lib/apt/lists -name '*Translation-*' -o -name '*dep11*' -o -name '*cnf*' | wc -l)
