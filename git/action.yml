@@ -1,0 +1,20 @@
+name: Faster git checkout
+description: Make git write a checkout's files in parallel, one worker per CPU, for every later checkout in the job
+author: Daniel Lockyer
+branding:
+  icon: zap
+  color: yellow
+
+inputs:
+  workers:
+    description: Number of parallel checkout workers. 0 means one per CPU.
+    required: false
+    default: "0"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        INPUT_WORKERS: ${{ inputs.workers }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

@@ -1,5 +1,5 @@
 name: GitHub Actions hacks
-description: Make GitHub-hosted runners faster in one step - nodiscard, faster Docker and faster apt-get update
+description: Make GitHub-hosted runners faster in one step - nodiscard, parallel git checkout, faster Docker and faster apt-get update
 author: Daniel Lockyer
 branding:
   icon: zap
@@ -14,6 +14,14 @@ inputs:
     description: Space-separated mount points to remount without discard.
     required: false
     default: /
+  git:
+    description: Make git check out files in parallel. See git/.
+    required: false
+    default: "true"
+  git-checkout-workers:
+    description: Number of parallel checkout workers. 0 means one per CPU.
+    required: false
+    default: "0"
   docker:
     description: Restart Docker with faster settings. See docker/.
     required: false
@@ -56,6 +64,11 @@ runs:
       env:
         INPUT_MOUNTS: ${{ inputs.nodiscard-mounts }}
       run: bash "$GITHUB_ACTION_PATH/nodiscard/setup.sh"
+    - if: inputs.git == 'true'
+      shell: bash
+      env:
+        INPUT_WORKERS: ${{ inputs.git-checkout-workers }}
+      run: bash "$GITHUB_ACTION_PATH/git/setup.sh"
     - if: inputs.apt == 'true'
       shell: bash
       env:

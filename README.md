@@ -4,13 +4,14 @@ Small, measured tweaks that make GitHub-hosted Linux runners faster, in one step
 
 ```yaml
 steps:
-  - uses: lockyer-labs/github-actions-hacks@v0.4.0
+  - uses: lockyer-labs/github-actions-hacks@v0.5.0
   - uses: actions/checkout@v7
   ...
 ```
 
-That applies [`nodiscard`](#nodiscard), [`docker`](#docker) and [`apt`](#apt) with their defaults. Each hack is
-also its own action, if you only want some of them.
+That applies [`nodiscard`](#nodiscard), [`git`](#git), [`apt`](#apt) and [`docker`](#docker) with their defaults.
+Each hack is also its own action, if you only want some of them. Put it before `actions/checkout`, so the
+checkout gets the `git` hack.
 
 GitHub's runners are thrown away after every job, so several defaults that protect long-lived servers
 only cost time there. These hacks turn them off. They came out of the
@@ -19,6 +20,7 @@ only cost time there. These hacks turn them off. They came out of the
 | Hack | What it speeds up | Best gain measured |
 | --- | --- | --- |
 | [`nodiscard`](#nodiscard) | Deleting files: `rm -rf node_modules`, cleaning build output, `docker system prune` | 10.4× |
+| [`git`](#git) | Checking out large repositories with `actions/checkout` | 1.9× |
 | [`docker`](#docker) | Docker builds with `chown -R` or `chmod -R` layers, and optionally all Docker pulls, builds and prunes | 4.9× `chown -R` layers, 2.2× builds with the RAM disk |
 | [`apt`](#apt) | `apt-get update` | 2.2× |
 | [`setup-eatmydata`](#setup-eatmydata) | Anything that calls `fsync()`: SQLite, Postgres and MySQL in tests, package installs | 9.6× |
@@ -28,7 +30,7 @@ behaves. Add it alongside if your tests use a database:
 
 ```yaml
 steps:
-  - uses: lockyer-labs/github-actions-hacks@v0.4.0
+  - uses: lockyer-labs/github-actions-hacks@v0.5.0
   - uses: lockyer-labs/setup-eatmydata@v0.1.0
 ```
 
@@ -38,18 +40,20 @@ runner user has passwordless `sudo`. On macOS and Windows they do nothing and pr
 ## All in one
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks@v0.4.0
+- uses: lockyer-labs/github-actions-hacks@v0.5.0
   with:
     docker-ram-disk: true
 ```
 
-Runs `nodiscard`, then `apt`, then `docker`. Each input is the same as the matching hack's, with the hack's
+Runs `nodiscard`, then `git`, then `apt`, then `docker`. Each input is the same as the matching hack's, with the hack's
 name in front.
 
 | Input | Default | Description |
 | --- | --- | --- |
 | `nodiscard` | `true` | Run [`nodiscard`](#nodiscard) |
 | `nodiscard-mounts` | `/` | Its `mounts` input |
+| `git` | `true` | Run [`git`](#git) |
+| `git-checkout-workers` | `0` | Its `workers` input |
 | `apt` | `true` | Run [`apt`](#apt) |
 | `apt-ubuntu-sources-only` | `false` | Its `ubuntu-sources-only` input |
 | `apt-update` | `false` | Its `update` input |
@@ -76,7 +80,7 @@ to the disk. Azure's network disks handle that slowly. A runner never needs TRIM
 after the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.4.0
+- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.5.0
 ```
 
 | Input | Default | Description |
@@ -95,6 +99,35 @@ Deleting 100,000 files of 8 KB, then `sync`, on the same VM with discard on and 
 On Azure it also cut `docker system prune` from 6–14 s to 2–3.5 s. It doesn't change how fast files are
 written, so builds and test runs that delete little see no difference.
 
+## git
+
+git writes a checkout's files one at a time by default. With parallel checkout it uses several worker
+processes, which suits both the many-CPU runners and Azure's network disks. This action turns it on in
+git's system-wide config, so `actions/checkout` and every other git command later in the job use it.
+
+```yaml
+- uses: lockyer-labs/github-actions-hacks/git@v0.5.0
+- uses: actions/checkout@v7
+```
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `workers` | `0` | Number of parallel checkout workers. `0` means one per CPU |
+
+It has to run before `actions/checkout`. git only uses the workers when a checkout writes at least 100
+files, so small repositories are unaffected.
+
+Time to write a checkout's files on 4-CPU runners, with the page cache cleared each time
+([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48788688870)):
+
+| Machines | Linux kernel, 97k files: default | `git` | Firefox, 495k files: default | `git` |
+| --- | --- | --- | --- | --- |
+| AWS x64 | 6.1–6.2 s | 3.3–3.5 s (1.9×) | 21.4–21.7 s | 19.6–20.0 s (1.1×) |
+| Azure x64 | 6.8–9.3 s | 4.0–5.3 s (1.8×) | 27.7–34.4 s | 20.7–29.4 s (1.4×) |
+| Azure arm64 | 5.7–7.3 s | 3.2–4.8 s (1.6×) | 22.0–31.2 s | 17.5–21.0 s (1.4×) |
+
+For a repository like Next.js, with 37k files, it saves 0.2–0.4 s.
+
 ## docker
 
 Restarts Docker once with up to two changes:
@@ -106,7 +139,7 @@ Restarts Docker once with up to two changes:
   but that memory is taken from the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.4.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.5.0
 ```
 
 **Turn on the RAM disk if the runner has enough memory** for your images and build layers on top of
@@ -114,7 +147,7 @@ what the job itself uses. GitHub's standard Linux runners have 16 GB. If your im
 few GB, it is the bigger win of the two:
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.4.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.5.0
   with:
     ram-disk: true
     ram-disk-size: 8g
@@ -167,7 +200,7 @@ AppStream metadata for software centres and the index behind `command-not-found`
 them. This action tells apt to skip them, for every `apt-get update` later in the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/apt@v0.4.0
+- uses: lockyer-labs/github-actions-hacks/apt@v0.5.0
 ```
 
 | Input | Default | Description |

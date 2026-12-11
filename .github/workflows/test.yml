@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       - run: actionlint
-      - run: shellcheck nodiscard/setup.sh docker/setup.sh apt/setup.sh .github/test/check.sh .github/test/check-apt.sh
+      - run: shellcheck nodiscard/setup.sh docker/setup.sh apt/setup.sh git/setup.sh .github/test/check.sh .github/test/check-apt.sh .github/test/check-git.sh
 
   linux:
     name: ${{ matrix.os }} / ram-disk ${{ matrix.ram-disk }}
@@ -63,6 +63,30 @@ jobs:
         env:
           UBUNTU_SOURCES_ONLY: ${{ matrix.ubuntu-sources-only }}
 
+  git:
+    name: git / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_TRACE2_EVENT: /tmp/checkout.trace
+        with:
+          repository: vercel/next.js
+          path: next.js
+          persist-credentials: false
+      - run: .github/test/check-git.sh
+        env:
+          TRACE: /tmp/checkout.trace
+          CHECKOUT: next.js
+
   all:
     name: all / ${{ matrix.os }} / docker-ram-disk ${{ matrix.docker-ram-disk }}
     runs-on: ${{ matrix.os }}
@@ -88,6 +112,17 @@ jobs:
       - run: .github/test/check-apt.sh
         env:
           UBUNTU_SOURCES_ONLY: "false"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_TRACE2_EVENT: /tmp/checkout.trace
+        with:
+          repository: vercel/next.js
+          path: next.js
+          persist-credentials: false
+      - run: .github/test/check-git.sh
+        env:
+          TRACE: /tmp/checkout.trace
+          CHECKOUT: next.js
 
   macos:
     runs-on: macos-26
@@ -98,4 +133,5 @@ jobs:
       - uses: ./nodiscard
       - uses: ./docker
       - uses: ./apt
+      - uses: ./git
       - uses: ./
