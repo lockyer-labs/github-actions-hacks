@@ -1,0 +1,20 @@
+name: nodiscard
+description: Remount the root filesystem without online discard, so deleting files stops waiting on TRIM
+author: Daniel Lockyer
+branding:
+  icon: zap
+  color: yellow
+
+inputs:
+  mounts:
+    description: Space-separated mount points to remount without discard.
+    required: false
+    default: /
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        INPUT_MOUNTS: ${{ inputs.mounts }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

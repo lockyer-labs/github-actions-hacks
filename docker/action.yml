@@ -1,0 +1,36 @@
+name: Faster Docker
+description: Keep Docker's data on a RAM disk and turn on overlay metacopy, for faster pulls, builds and prunes
+author: Daniel Lockyer
+branding:
+  icon: zap
+  color: yellow
+
+inputs:
+  ram-disk:
+    description: Move Docker's data directory to a RAM disk (tmpfs). Images already pulled on the runner are left behind.
+    required: false
+    default: "true"
+  ram-disk-size:
+    description: Largest size the RAM disk can grow to, as accepted by tmpfs, e.g. 8g or 50%. It only uses memory for what is stored.
+    required: false
+    default: 8g
+  metacopy:
+    description: Turn on overlayfs metacopy, so changing a file's owner or permissions in a layer copies only its metadata.
+    required: false
+    default: "true"
+
+outputs:
+  data-root:
+    description: Docker's data directory after the action ran
+    value: ${{ steps.setup.outputs.data-root }}
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        INPUT_RAM_DISK: ${{ inputs.ram-disk }}
+        INPUT_RAM_DISK_SIZE: ${{ inputs.ram-disk-size }}
+        INPUT_METACOPY: ${{ inputs.metacopy }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

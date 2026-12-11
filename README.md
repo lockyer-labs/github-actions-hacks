@@ -1,0 +1,136 @@
+# github-actions-hacks
+
+Small, measured tweaks that make GitHub-hosted Linux runners faster. Each one is a single `uses:` line.
+
+GitHub's runners are thrown away after every job, so several defaults that protect long-lived servers
+only cost time there. These hacks turn them off. They came out of the
+[runnersbench](https://runnersbench.com/) benchmarks of GitHub Actions runner providers.
+
+| Hack | What it speeds up | Best gain measured |
+| --- | --- | --- |
+| [`nodiscard`](#nodiscard) | Deleting files: `rm -rf node_modules`, cleaning build output, `docker system prune` | 10.4× |
+| [`docker`](#docker) | Docker pulls, builds and prunes, especially layers that run `chown -R` or `chmod -R` | 2.2× builds, 4.9× `chown -R` layers |
+| [`setup-eatmydata`](#setup-eatmydata) | Anything that calls `fsync()`: SQLite, Postgres and MySQL in tests, package installs | 9.6× |
+
+All together:
+
+```yaml
+steps:
+  - uses: lockyer-labs/github-actions-hacks/nodiscard@v0.1.0
+  - uses: lockyer-labs/github-actions-hacks/docker@v0.1.0
+  - uses: lockyer-labs/setup-eatmydata@v0.1.0
+  - uses: actions/checkout@v7
+  ...
+```
+
+They need `sudo`, so they work on GitHub-hosted Ubuntu runners and on self-hosted Linux runners where the
+runner user has passwordless `sudo`. On macOS and Windows they do nothing and print a notice.
+
+## Where your job runs matters
+
+The same `ubuntu-24.04` label lands on Azure VMs with an AMD EPYC 7763, 9V74 or 9V45, or an Intel Xeon
+8573C, or on AWS `m8id.xlarge` VMs with an Intel Xeon 6975P-C. `ubuntu-24.04-arm` runs on Azure Cobalt 100
+or Cobalt 200. On Azure the job's disk is a network disk; on AWS, what the job writes goes to a local NVMe
+drive. That is why some hacks help a lot on one and not at all on the other.
+
+## nodiscard
+
+GitHub mounts the root filesystem with `discard`, so every file deletion immediately sends a TRIM request
+to the disk. Azure's network disks handle that slowly. A runner never needs TRIM, because it is deleted
+after the job.
+
+```yaml
+- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.1.0
+```
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `mounts` | `/` | Space-separated mount points to remount without discard |
+
+Deleting 100,000 files of 8 KB, then `sync`, on the same VM with discard on and off
+([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48693499792)):
+
+| Machines | With discard | Without discard | Speedup |
+| --- | --- | --- | --- |
+| AWS x64 | 0.9 s | 0.9 s | 1.0× |
+| Azure x64 | 13.2 s | 1.3 s | 10.4× |
+| Azure arm64 | 9.5 s | 1.1 s | 9.1× |
+
+On Azure it also cut `docker system prune` from 6–14 s to 2–3.5 s. It doesn't change how fast files are
+written, so builds and test runs that delete little see no difference.
+
+## docker
+
+Restarts Docker once with two changes:
+
+- **A RAM disk for Docker's data.** Image layers are unpacked and written to memory instead of the slow
+  disk. The RAM disk only uses memory for what is stored in it, up to `ram-disk-size`.
+- **Overlay `metacopy`.** Without it, a layer that changes a file's owner or permissions, such as
+  `RUN chown -R app:app /app`, copies every file it touches. With it, only their metadata is copied.
+
+```yaml
+- uses: lockyer-labs/github-actions-hacks/docker@v0.1.0
+  with:
+    ram-disk-size: 8g
+```
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `ram-disk` | `true` | Move Docker's data directory to a RAM disk at `/mnt/docker-ram` |
+| `ram-disk-size` | `8g` | Largest size the RAM disk can grow to, as accepted by `tmpfs`, such as `8g` or `50%` |
+| `metacopy` | `true` | Turn on overlayfs metacopy |
+
+| Output | Description |
+| --- | --- |
+| `data-root` | Docker's data directory after the action ran |
+
+Pulling `node:24`, building an image that writes and deletes about 100,000 files, and pruning, on the
+same VM ([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48711468384)):
+
+| Machines | Pull | Build | Prune |
+| --- | --- | --- | --- |
+| AWS x64 | 9.5 → 9.2 s | 13.8 → 6.3 s | 1.2 → 0.57 s |
+| Azure x64 | 18.4 → 9.3 s | 19.6 → 12.9 s | 14.2 → 1.2 s |
+| Azure arm64 | 16.1 → 10.0 s | 16.3 → 11.7 s | 5.7 → 0.83 s |
+
+A layer that runs `chown -R` and `chmod -R` over `node:24`'s files, with metacopy off and on
+([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48713903067)):
+
+| Machines | Metacopy off | Metacopy on | Speedup |
+| --- | --- | --- | --- |
+| AWS x64 | 8.5 s | 2.4 s | 3.5× |
+| Azure x64 | 12.1–13.2 s | 3.1–5.0 s | 2.5–4.3× |
+| Azure arm64 | 11.3–17.1 s | 3.3–3.5 s | 3.5–4.9× |
+
+Limitations:
+
+- Run it before anything uses Docker. Images that were already pulled stay in the old data directory,
+  and containers that were already running are stopped.
+- The runners have 16 GB of memory, and the job and Docker share it. If your images and build layers
+  need more than a few GB, lower `ram-disk-size` or set `ram-disk: false` and keep only metacopy.
+- `services:` containers start before any step runs, so they use the old settings and are stopped when
+  Docker restarts. Start databases and other services in a later step instead.
+- The kernel documentation warns against metacopy with untrusted layers. On a runner that is thrown
+  away after the job, that only affects the job itself, but don't use it on long-lived self-hosted runners
+  that build untrusted images.
+
+## setup-eatmydata
+
+[lockyer-labs/setup-eatmydata](https://github.com/lockyer-labs/setup-eatmydata) turns `fsync()` and
+friends into no-ops for the rest of the job. Databases in tests gain the most: 1000 SQLite autocommit
+inserts run 7.6× faster on `ubuntu-24.04` and 9.6× faster on `ubuntu-24.04-arm`. See its README for
+the options and the full benchmarks.
+
+```yaml
+- uses: lockyer-labs/setup-eatmydata@v0.1.0
+```
+
+## How these were measured
+
+Each number compares the setting on and off within the same job, on the same VM, alternating which runs
+first between jobs, because which machine a job lands on matters more than any of these settings.
+The probes ran on GitHub-hosted `ubuntu-24.04` and `ubuntu-24.04-arm` runners in December 2026.
+
+## License
+
+MIT
