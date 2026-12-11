@@ -153,7 +153,7 @@ The settings go in `/etc/apt/apt.conf.d/99github-actions-hacks`. Turned-off sour
 | Azure x64 | 6.7–8.7 s | 5.6–6.9 s | 4.4–5.3 s (1.6×) |
 | Azure arm64 | 10.4–14.0 s | 8.5–11.6 s | 8.3–8.9 s (1.4×) |
 
-It downloads 136 MB of package lists instead of 216 MB.
+The package lists apt keeps take 136 MB instead of 216 MB.
 
 ## setup-eatmydata
 
