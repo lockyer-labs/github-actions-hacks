@@ -10,14 +10,16 @@ only cost time there. These hacks turn them off. They came out of the
 | --- | --- | --- |
 | [`nodiscard`](#nodiscard) | Deleting files: `rm -rf node_modules`, cleaning build output, `docker system prune` | 10.4× |
 | [`docker`](#docker) | Docker builds with `chown -R` or `chmod -R` layers, and optionally all Docker pulls, builds and prunes | 4.9× `chown -R` layers, 2.2× builds with the RAM disk |
+| [`apt`](#apt) | `apt-get update` | 2.2× |
 | [`setup-eatmydata`](#setup-eatmydata) | Anything that calls `fsync()`: SQLite, Postgres and MySQL in tests, package installs | 9.6× |
 
 All together:
 
 ```yaml
 steps:
-  - uses: lockyer-labs/github-actions-hacks/nodiscard@v0.2.0
-  - uses: lockyer-labs/github-actions-hacks/docker@v0.2.0
+  - uses: lockyer-labs/github-actions-hacks/nodiscard@v0.3.0
+  - uses: lockyer-labs/github-actions-hacks/docker@v0.3.0
+  - uses: lockyer-labs/github-actions-hacks/apt@v0.3.0
   - uses: lockyer-labs/setup-eatmydata@v0.1.0
   - uses: actions/checkout@v7
   ...
@@ -40,7 +42,7 @@ to the disk. Azure's network disks handle that slowly. A runner never needs TRIM
 after the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.2.0
+- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.3.0
 ```
 
 | Input | Default | Description |
@@ -70,7 +72,7 @@ Restarts Docker once with up to two changes:
   but that memory is taken from the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.2.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.3.0
 ```
 
 **Turn on the RAM disk if the runner has enough memory** for your images and build layers on top of
@@ -78,7 +80,7 @@ what the job itself uses. GitHub's standard Linux runners have 16 GB. If your im
 few GB, it is the bigger win of the two:
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.2.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.3.0
   with:
     ram-disk: true
     ram-disk-size: 8g
@@ -123,6 +125,35 @@ Limitations:
 - The kernel documentation warns against metacopy with untrusted layers. On a runner that is thrown
   away after the job, that only affects the job itself, but don't use it on long-lived self-hosted runners
   that build untrusted images.
+
+## apt
+
+`apt-get update` downloads package descriptions in other languages, diffs to patch older package lists,
+AppStream metadata for software centres and the index behind `command-not-found`. A CI job uses none of
+them. This action tells apt to skip them, for every `apt-get update` later in the job.
+
+```yaml
+- uses: lockyer-labs/github-actions-hacks/apt@v0.3.0
+```
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `ubuntu-sources-only` | `false` | Also turn off every package source except Ubuntu's own, such as Microsoft's. Only use it if the job doesn't install packages from them |
+| `update` | `false` | Run `apt-get update` once the settings are in place |
+
+The settings go in `/etc/apt/apt.conf.d/99github-actions-hacks`. Turned-off sources are moved to
+`/etc/apt/sources.list.d.disabled`.
+
+`apt-get update` from an empty package list, on the same VM
+([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48694236237)):
+
+| Machines | Default | `apt` | `apt` with `ubuntu-sources-only` |
+| --- | --- | --- | --- |
+| AWS x64 | 8.2–10.2 s | 5.5 s | 4.3 s (2.2×) |
+| Azure x64 | 6.7–8.7 s | 5.6–6.9 s | 4.4–5.3 s (1.6×) |
+| Azure arm64 | 10.4–14.0 s | 8.5–11.6 s | 8.3–8.9 s (1.4×) |
+
+It downloads 136 MB of package lists instead of 216 MB.
 
 ## setup-eatmydata
 

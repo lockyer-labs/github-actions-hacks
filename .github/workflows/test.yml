@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       - run: actionlint
-      - run: shellcheck nodiscard/setup.sh docker/setup.sh .github/test/check.sh
+      - run: shellcheck nodiscard/setup.sh docker/setup.sh apt/setup.sh .github/test/check.sh .github/test/check-apt.sh
 
   linux:
     name: ${{ matrix.os }} / ram-disk ${{ matrix.ram-disk }}
@@ -41,6 +41,28 @@ jobs:
           DATA_ROOT: ${{ steps.docker.outputs.data-root }}
           RAM_DISK: ${{ matrix.ram-disk || 'false' }}
 
+  apt:
+    name: apt / ${{ matrix.os }} / ubuntu-sources-only ${{ matrix.ubuntu-sources-only }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+        ubuntu-sources-only: ["false", "true"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ls /etc/apt/sources.list.d/
+      - run: sudo rm -rf /var/lib/apt/lists/*
+      - uses: ./apt
+        with:
+          ubuntu-sources-only: ${{ matrix.ubuntu-sources-only }}
+          update: true
+      - run: .github/test/check-apt.sh
+        env:
+          UBUNTU_SOURCES_ONLY: ${{ matrix.ubuntu-sources-only }}
+
   macos:
     runs-on: macos-26
     steps:
@@ -49,3 +71,4 @@ jobs:
           persist-credentials: false
       - uses: ./nodiscard
       - uses: ./docker
+      - uses: ./apt

@@ -1,0 +1,27 @@
+name: Faster apt update
+description: Make apt-get update download less, by skipping translations, list diffs and indexes CI never uses
+author: Daniel Lockyer
+branding:
+  icon: zap
+  color: yellow
+
+inputs:
+  ubuntu-sources-only:
+    description: >-
+      Also turn off every package source except Ubuntu's own, such as Microsoft's. Only use this if the job
+      doesn't install packages from them.
+    required: false
+    default: "false"
+  update:
+    description: Run apt-get update once the settings are in place.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        INPUT_UBUNTU_SOURCES_ONLY: ${{ inputs.ubuntu-sources-only }}
+        INPUT_UPDATE: ${{ inputs.update }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"
