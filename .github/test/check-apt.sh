@@ -5,7 +5,7 @@ fail() { echo "::error::$1"; exit 1; }
 
 [ -f /etc/apt/apt.conf.d/99github-actions-hacks ] || fail "the apt settings were not written"
 
-skipped=$(find /var/lib/apt/lists -name '*Translation-*' -o -name '*dep11*' -o -name '*cnf*' | wc -l)
+skipped=$(sudo find /var/lib/apt/lists -name '*Translation-*' -o -name '*dep11*' -o -name '*cnf*' | wc -l)
 [ "$skipped" = 0 ] || fail "apt-get update still downloaded $skipped translation, AppStream or command-not-found indexes"
 echo "ok: apt-get update skipped translations, AppStream and command-not-found indexes"
 
