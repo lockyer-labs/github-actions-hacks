@@ -9,15 +9,15 @@ only cost time there. These hacks turn them off. They came out of the
 | Hack | What it speeds up | Best gain measured |
 | --- | --- | --- |
 | [`nodiscard`](#nodiscard) | Deleting files: `rm -rf node_modules`, cleaning build output, `docker system prune` | 10.4× |
-| [`docker`](#docker) | Docker pulls, builds and prunes, especially layers that run `chown -R` or `chmod -R` | 2.2× builds, 4.9× `chown -R` layers |
+| [`docker`](#docker) | Docker builds with `chown -R` or `chmod -R` layers, and optionally all Docker pulls, builds and prunes | 4.9× `chown -R` layers, 2.2× builds with the RAM disk |
 | [`setup-eatmydata`](#setup-eatmydata) | Anything that calls `fsync()`: SQLite, Postgres and MySQL in tests, package installs | 9.6× |
 
 All together:
 
 ```yaml
 steps:
-  - uses: lockyer-labs/github-actions-hacks/nodiscard@v0.1.0
-  - uses: lockyer-labs/github-actions-hacks/docker@v0.1.0
+  - uses: lockyer-labs/github-actions-hacks/nodiscard@v0.2.0
+  - uses: lockyer-labs/github-actions-hacks/docker@v0.2.0
   - uses: lockyer-labs/setup-eatmydata@v0.1.0
   - uses: actions/checkout@v7
   ...
@@ -40,7 +40,7 @@ to the disk. Azure's network disks handle that slowly. A runner never needs TRIM
 after the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.1.0
+- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.2.0
 ```
 
 | Input | Default | Description |
@@ -61,22 +61,32 @@ written, so builds and test runs that delete little see no difference.
 
 ## docker
 
-Restarts Docker once with two changes:
+Restarts Docker once with up to two changes:
 
-- **A RAM disk for Docker's data.** Image layers are unpacked and written to memory instead of the slow
-  disk. The RAM disk only uses memory for what is stored in it, up to `ram-disk-size`.
-- **Overlay `metacopy`.** Without it, a layer that changes a file's owner or permissions, such as
-  `RUN chown -R app:app /app`, copies every file it touches. With it, only their metadata is copied.
+- **Overlay `metacopy`**, on by default. Without it, a layer that changes a file's owner or permissions,
+  such as `RUN chown -R app:app /app`, copies every file it touches. With it, only their metadata is copied.
+- **A RAM disk for Docker's data**, off by default. Image layers are unpacked and written to memory
+  instead of the slow disk. The RAM disk only uses memory for what is stored in it, up to `ram-disk-size`,
+  but that memory is taken from the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.1.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.2.0
+```
+
+**Turn on the RAM disk if the runner has enough memory** for your images and build layers on top of
+what the job itself uses. GitHub's standard Linux runners have 16 GB. If your images and layers fit in a
+few GB, it is the bigger win of the two:
+
+```yaml
+- uses: lockyer-labs/github-actions-hacks/docker@v0.2.0
   with:
+    ram-disk: true
     ram-disk-size: 8g
 ```
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `ram-disk` | `true` | Move Docker's data directory to a RAM disk at `/mnt/docker-ram` |
+| `ram-disk` | `false` | Move Docker's data directory to a RAM disk at `/mnt/docker-ram`. Turn it on if the runner has enough memory |
 | `ram-disk-size` | `8g` | Largest size the RAM disk can grow to, as accepted by `tmpfs`, such as `8g` or `50%` |
 | `metacopy` | `true` | Turn on overlayfs metacopy |
 
@@ -85,7 +95,7 @@ Restarts Docker once with two changes:
 | `data-root` | Docker's data directory after the action ran |
 
 Pulling `node:24`, building an image that writes and deletes about 100,000 files, and pruning, on the
-same VM ([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48711468384)):
+same VM, with the RAM disk off and on ([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48711468384)):
 
 | Machines | Pull | Build | Prune |
 | --- | --- | --- | --- |
@@ -106,8 +116,8 @@ Limitations:
 
 - Run it before anything uses Docker. Images that were already pulled stay in the old data directory,
   and containers that were already running are stopped.
-- The runners have 16 GB of memory, and the job and Docker share it. If your images and build layers
-  need more than a few GB, lower `ram-disk-size` or set `ram-disk: false` and keep only metacopy.
+- With the RAM disk on, the job and Docker share the runner's memory. If they run out, the job fails or
+  the runner is killed, so leave it off unless your images and build layers fit with room to spare.
 - `services:` containers start before any step runs, so they use the old settings and are stopped when
   Docker restarts. Start databases and other services in a later step instead.
 - The kernel documentation warns against metacopy with untrusted layers. On a runner that is thrown

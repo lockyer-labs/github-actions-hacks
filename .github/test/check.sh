@@ -8,10 +8,17 @@ if findmnt -no OPTIONS / | tr ',' '\n' | grep -qx discard; then
 fi
 echo "ok: / is mounted without discard"
 
-[ "$DATA_ROOT" = /mnt/docker-ram ] || fail "the data-root output is $DATA_ROOT"
-[ "$(docker info --format '{{.DockerRootDir}}')" = /mnt/docker-ram ] || fail "Docker is not using the RAM disk"
-[ "$(findmnt -no FSTYPE /mnt/docker-ram)" = tmpfs ] || fail "/mnt/docker-ram is not a tmpfs"
-echo "ok: Docker keeps its data on the RAM disk"
+root=$(docker info --format '{{.DockerRootDir}}')
+[ "$DATA_ROOT" = "$root" ] || fail "the data-root output is $DATA_ROOT, but Docker uses $root"
+if [ "$RAM_DISK" = true ]; then
+  [ "$root" = /mnt/docker-ram ] || fail "Docker is not using the RAM disk"
+  [ "$(findmnt -no FSTYPE /mnt/docker-ram)" = tmpfs ] || fail "/mnt/docker-ram is not a tmpfs"
+  echo "ok: Docker keeps its data on the RAM disk"
+else
+  [ "$root" = /var/lib/docker ] || fail "Docker moved its data to $root without ram-disk"
+  ! mountpoint -q /mnt/docker-ram || fail "a RAM disk was mounted without ram-disk"
+  echo "ok: Docker keeps its data on disk"
+fi
 
 docker info --format '{{range .DriverStatus}}{{index . 0}}: {{index . 1}}{{"\n"}}{{end}}' | grep -qx 'Using metacopy: true' \
   || fail "Docker is not using overlay metacopy"

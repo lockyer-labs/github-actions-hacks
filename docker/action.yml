@@ -1,5 +1,5 @@
 name: Faster Docker
-description: Keep Docker's data on a RAM disk and turn on overlay metacopy, for faster pulls, builds and prunes
+description: Turn on overlay metacopy, and optionally keep Docker's data on a RAM disk, for faster Docker builds
 author: Daniel Lockyer
 branding:
   icon: zap
@@ -7,9 +7,12 @@ branding:
 
 inputs:
   ram-disk:
-    description: Move Docker's data directory to a RAM disk (tmpfs). Images already pulled on the runner are left behind.
+    description: >-
+      Move Docker's data directory to a RAM disk (tmpfs). Off by default because Docker's data then
+      shares the runner's memory with the job; turn it on if the runner has memory to spare.
+      Images already pulled on the runner are left behind.
     required: false
-    default: "true"
+    default: "false"
   ram-disk-size:
     description: Largest size the RAM disk can grow to, as accepted by tmpfs, e.g. 8g or 50%. It only uses memory for what is stored.
     required: false

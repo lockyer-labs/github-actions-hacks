@@ -20,11 +20,13 @@ jobs:
       - run: shellcheck nodiscard/setup.sh docker/setup.sh .github/test/check.sh
 
   linux:
+    name: ${{ matrix.os }} / ram-disk ${{ matrix.ram-disk }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+        ram-disk: ["", "true"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,9 +34,12 @@ jobs:
       - uses: ./nodiscard
       - id: docker
         uses: ./docker
+        with:
+          ram-disk: ${{ matrix.ram-disk || 'false' }}
       - run: .github/test/check.sh
         env:
           DATA_ROOT: ${{ steps.docker.outputs.data-root }}
+          RAM_DISK: ${{ matrix.ram-disk || 'false' }}
 
   macos:
     runs-on: macos-26
