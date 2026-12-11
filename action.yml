@@ -1,0 +1,72 @@
+name: GitHub Actions hacks
+description: Make GitHub-hosted runners faster in one step - nodiscard, faster Docker and faster apt-get update
+author: Daniel Lockyer
+branding:
+  icon: zap
+  color: yellow
+
+inputs:
+  nodiscard:
+    description: Remount filesystems without online discard. See nodiscard/.
+    required: false
+    default: "true"
+  nodiscard-mounts:
+    description: Space-separated mount points to remount without discard.
+    required: false
+    default: /
+  docker:
+    description: Restart Docker with faster settings. See docker/.
+    required: false
+    default: "true"
+  docker-ram-disk:
+    description: Move Docker's data directory to a RAM disk. Off by default; turn it on if the runner has memory to spare.
+    required: false
+    default: "false"
+  docker-ram-disk-size:
+    description: Largest size Docker's RAM disk can grow to, as accepted by tmpfs.
+    required: false
+    default: 8g
+  docker-metacopy:
+    description: Turn on overlayfs metacopy for Docker.
+    required: false
+    default: "true"
+  apt:
+    description: Make apt-get update skip what CI never uses. See apt/.
+    required: false
+    default: "true"
+  apt-ubuntu-sources-only:
+    description: Also turn off every package source except Ubuntu's own.
+    required: false
+    default: "false"
+  apt-update:
+    description: Run apt-get update once the apt settings are in place.
+    required: false
+    default: "false"
+
+outputs:
+  docker-data-root:
+    description: Docker's data directory after the action ran
+    value: ${{ steps.docker.outputs.data-root }}
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.nodiscard == 'true'
+      shell: bash
+      env:
+        INPUT_MOUNTS: ${{ inputs.nodiscard-mounts }}
+      run: bash "$GITHUB_ACTION_PATH/nodiscard/setup.sh"
+    - if: inputs.apt == 'true'
+      shell: bash
+      env:
+        INPUT_UBUNTU_SOURCES_ONLY: ${{ inputs.apt-ubuntu-sources-only }}
+        INPUT_UPDATE: ${{ inputs.apt-update }}
+      run: bash "$GITHUB_ACTION_PATH/apt/setup.sh"
+    - if: inputs.docker == 'true'
+      id: docker
+      shell: bash
+      env:
+        INPUT_RAM_DISK: ${{ inputs.docker-ram-disk }}
+        INPUT_RAM_DISK_SIZE: ${{ inputs.docker-ram-disk-size }}
+        INPUT_METACOPY: ${{ inputs.docker-metacopy }}
+      run: bash "$GITHUB_ACTION_PATH/docker/setup.sh"

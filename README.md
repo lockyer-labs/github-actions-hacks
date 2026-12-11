@@ -1,6 +1,16 @@
 # github-actions-hacks
 
-Small, measured tweaks that make GitHub-hosted Linux runners faster. Each one is a single `uses:` line.
+Small, measured tweaks that make GitHub-hosted Linux runners faster, in one step:
+
+```yaml
+steps:
+  - uses: lockyer-labs/github-actions-hacks@v0.4.0
+  - uses: actions/checkout@v7
+  ...
+```
+
+That applies [`nodiscard`](#nodiscard), [`docker`](#docker) and [`apt`](#apt) with their defaults. Each hack is
+also its own action, if you only want some of them.
 
 GitHub's runners are thrown away after every job, so several defaults that protect long-lived servers
 only cost time there. These hacks turn them off. They came out of the
@@ -13,20 +23,44 @@ only cost time there. These hacks turn them off. They came out of the
 | [`apt`](#apt) | `apt-get update` | 2.2× |
 | [`setup-eatmydata`](#setup-eatmydata) | Anything that calls `fsync()`: SQLite, Postgres and MySQL in tests, package installs | 9.6× |
 
-All together:
+`setup-eatmydata` is a separate action, because turning off `fsync()` changes how every program in the job
+behaves. Add it alongside if your tests use a database:
 
 ```yaml
 steps:
-  - uses: lockyer-labs/github-actions-hacks/nodiscard@v0.3.0
-  - uses: lockyer-labs/github-actions-hacks/docker@v0.3.0
-  - uses: lockyer-labs/github-actions-hacks/apt@v0.3.0
+  - uses: lockyer-labs/github-actions-hacks@v0.4.0
   - uses: lockyer-labs/setup-eatmydata@v0.1.0
-  - uses: actions/checkout@v7
-  ...
 ```
 
 They need `sudo`, so they work on GitHub-hosted Ubuntu runners and on self-hosted Linux runners where the
 runner user has passwordless `sudo`. On macOS and Windows they do nothing and print a notice.
+
+## All in one
+
+```yaml
+- uses: lockyer-labs/github-actions-hacks@v0.4.0
+  with:
+    docker-ram-disk: true
+```
+
+Runs `nodiscard`, then `apt`, then `docker`. Each input is the same as the matching hack's, with the hack's
+name in front.
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `nodiscard` | `true` | Run [`nodiscard`](#nodiscard) |
+| `nodiscard-mounts` | `/` | Its `mounts` input |
+| `apt` | `true` | Run [`apt`](#apt) |
+| `apt-ubuntu-sources-only` | `false` | Its `ubuntu-sources-only` input |
+| `apt-update` | `false` | Its `update` input |
+| `docker` | `true` | Run [`docker`](#docker) |
+| `docker-ram-disk` | `false` | Its `ram-disk` input. Turn it on if the runner has enough memory |
+| `docker-ram-disk-size` | `8g` | Its `ram-disk-size` input |
+| `docker-metacopy` | `true` | Its `metacopy` input |
+
+| Output | Description |
+| --- | --- |
+| `docker-data-root` | Docker's data directory after the action ran |
 
 ## Where your job runs matters
 
@@ -42,7 +76,7 @@ to the disk. Azure's network disks handle that slowly. A runner never needs TRIM
 after the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.3.0
+- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.4.0
 ```
 
 | Input | Default | Description |
@@ -72,7 +106,7 @@ Restarts Docker once with up to two changes:
   but that memory is taken from the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.3.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.4.0
 ```
 
 **Turn on the RAM disk if the runner has enough memory** for your images and build layers on top of
@@ -80,7 +114,7 @@ what the job itself uses. GitHub's standard Linux runners have 16 GB. If your im
 few GB, it is the bigger win of the two:
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.3.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.4.0
   with:
     ram-disk: true
     ram-disk-size: 8g
@@ -133,7 +167,7 @@ AppStream metadata for software centres and the index behind `command-not-found`
 them. This action tells apt to skip them, for every `apt-get update` later in the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/apt@v0.3.0
+- uses: lockyer-labs/github-actions-hacks/apt@v0.4.0
 ```
 
 | Input | Default | Description |

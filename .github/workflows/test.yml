@@ -63,6 +63,32 @@ jobs:
         env:
           UBUNTU_SOURCES_ONLY: ${{ matrix.ubuntu-sources-only }}
 
+  all:
+    name: all / ${{ matrix.os }} / docker-ram-disk ${{ matrix.docker-ram-disk }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+        docker-ram-disk: ["false", "true"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo rm -rf /var/lib/apt/lists/*
+      - id: hacks
+        uses: ./
+        with:
+          apt-update: true
+          docker-ram-disk: ${{ matrix.docker-ram-disk }}
+      - run: .github/test/check.sh
+        env:
+          DATA_ROOT: ${{ steps.hacks.outputs.docker-data-root }}
+          RAM_DISK: ${{ matrix.docker-ram-disk }}
+      - run: .github/test/check-apt.sh
+        env:
+          UBUNTU_SOURCES_ONLY: "false"
+
   macos:
     runs-on: macos-26
     steps:
@@ -72,3 +98,4 @@ jobs:
       - uses: ./nodiscard
       - uses: ./docker
       - uses: ./apt
+      - uses: ./
