@@ -23,16 +23,6 @@ only cost time there. These hacks turn them off. They came out of the
 | [`git`](#git) | Checking out large repositories with `actions/checkout` | 1.9× |
 | [`docker`](#docker) | Docker builds with `chown -R` or `chmod -R` layers, and optionally all Docker pulls, builds and prunes | 4.9× `chown -R` layers, 2.2× builds with the RAM disk |
 | [`apt`](#apt) | `apt-get update` | 2.2× |
-| [`setup-eatmydata`](#setup-eatmydata) | Anything that calls `fsync()`: SQLite, Postgres and MySQL in tests, package installs | 9.6× |
-
-`setup-eatmydata` is a separate action, because turning off `fsync()` changes how every program in the job
-behaves. Add it alongside if your tests use a database:
-
-```yaml
-steps:
-  - uses: lockyer-labs/github-actions-hacks@v0.5.0
-  - uses: lockyer-labs/setup-eatmydata@v0.1.0
-```
 
 They need `sudo`, so they work on GitHub-hosted Ubuntu runners and on self-hosted Linux runners where the
 runner user has passwordless `sudo`. On macOS and Windows they do nothing and print a notice.
@@ -221,17 +211,6 @@ The settings go in `/etc/apt/apt.conf.d/99github-actions-hacks`. Turned-off sour
 | Azure arm64 | 10.4–14.0 s | 8.5–11.6 s | 8.3–8.9 s (1.4×) |
 
 The package lists apt keeps take 136 MB instead of 216 MB.
-
-## setup-eatmydata
-
-[lockyer-labs/setup-eatmydata](https://github.com/lockyer-labs/setup-eatmydata) turns `fsync()` and
-friends into no-ops for the rest of the job. Databases in tests gain the most: 1000 SQLite autocommit
-inserts run 7.6× faster on `ubuntu-24.04` and 9.6× faster on `ubuntu-24.04-arm`. See its README for
-the options and the full benchmarks.
-
-```yaml
-- uses: lockyer-labs/setup-eatmydata@v0.1.0
-```
 
 ## How these were measured
 
