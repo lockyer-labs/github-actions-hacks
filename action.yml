@@ -1,5 +1,5 @@
 name: GitHub Actions hacks
-description: Make GitHub-hosted runners faster in one step - nodiscard, parallel git checkout, faster Docker and faster apt-get update
+description: Make GitHub-hosted runners faster in one step - nodiscard, kernel sysctl tuning, parallel git checkout, faster Docker and faster apt-get update
 author: Daniel Lockyer
 branding:
   icon: zap
@@ -14,6 +14,26 @@ inputs:
     description: Space-separated mount points to remount without discard.
     required: false
     default: /
+  sysctl:
+    description: Delay kernel dirty-page writeback so large writes stay in RAM. See sysctl/.
+    required: false
+    default: "true"
+  sysctl-dirty-background-ratio:
+    description: Percentage of memory that can be dirty before background writeback starts.
+    required: false
+    default: "50"
+  sysctl-dirty-ratio:
+    description: Percentage of memory that can be dirty before writing processes are throttled.
+    required: false
+    default: "80"
+  sysctl-dirty-expire-seconds:
+    description: Seconds before dirty pages are old enough to be written to disk.
+    required: false
+    default: "600"
+  sysctl-dirty-writeback-seconds:
+    description: Seconds between kernel writeback wake-ups.
+    required: false
+    default: "600"
   git:
     description: Make git check out files in parallel. See git/.
     required: false
@@ -64,6 +84,14 @@ runs:
       env:
         INPUT_MOUNTS: ${{ inputs.nodiscard-mounts }}
       run: bash "$GITHUB_ACTION_PATH/nodiscard/setup.sh"
+    - if: inputs.sysctl == 'true'
+      shell: bash
+      env:
+        INPUT_DIRTY_BACKGROUND_RATIO: ${{ inputs.sysctl-dirty-background-ratio }}
+        INPUT_DIRTY_RATIO: ${{ inputs.sysctl-dirty-ratio }}
+        INPUT_DIRTY_EXPIRE_SECONDS: ${{ inputs.sysctl-dirty-expire-seconds }}
+        INPUT_DIRTY_WRITEBACK_SECONDS: ${{ inputs.sysctl-dirty-writeback-seconds }}
+      run: bash "$GITHUB_ACTION_PATH/sysctl/setup.sh"
     - if: inputs.git == 'true'
       shell: bash
       env:

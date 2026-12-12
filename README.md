@@ -4,12 +4,12 @@ Small, measured tweaks that make GitHub-hosted Linux runners faster, in one step
 
 ```yaml
 steps:
-  - uses: lockyer-labs/github-actions-hacks@v0.5.0
+  - uses: lockyer-labs/github-actions-hacks@v0.6.0
   - uses: actions/checkout@v7
   ...
 ```
 
-That applies [`nodiscard`](#nodiscard), [`git`](#git), [`apt`](#apt) and [`docker`](#docker) with their defaults.
+That applies [`nodiscard`](#nodiscard), [`sysctl`](#sysctl), [`git`](#git), [`apt`](#apt) and [`docker`](#docker) with their defaults.
 Each hack is also its own action, if you only want some of them. Put it before `actions/checkout`, so the
 checkout gets the `git` hack.
 
@@ -20,6 +20,7 @@ only cost time there. These hacks turn them off. They came out of the
 | Hack | What it speeds up | Best gain measured |
 | --- | --- | --- |
 | [`nodiscard`](#nodiscard) | Deleting files: `rm -rf node_modules`, cleaning build output, `docker system prune` | 10.4× |
+| [`sysctl`](#sysctl) | Large writes and temporary files: unpacking caches, build artifacts, test fixtures | 7.0× |
 | [`git`](#git) | Checking out large repositories with `actions/checkout` | 1.9× |
 | [`docker`](#docker) | Docker builds with `chown -R` or `chmod -R` layers, and optionally all Docker pulls, builds and prunes | 4.9× `chown -R` layers, 2.2× builds with the RAM disk |
 | [`apt`](#apt) | `apt-get update` | 2.2× |
@@ -30,18 +31,23 @@ runner user has passwordless `sudo`. On macOS and Windows they do nothing and pr
 ## All in one
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks@v0.5.0
+- uses: lockyer-labs/github-actions-hacks@v0.6.0
   with:
     docker-ram-disk: true
 ```
 
-Runs `nodiscard`, then `git`, then `apt`, then `docker`. Each input is the same as the matching hack's, with the hack's
+Runs `nodiscard`, then `sysctl`, then `git`, then `apt`, then `docker`. Each input is the same as the matching hack's, with the hack's
 name in front.
 
 | Input | Default | Description |
 | --- | --- | --- |
 | `nodiscard` | `true` | Run [`nodiscard`](#nodiscard) |
 | `nodiscard-mounts` | `/` | Its `mounts` input |
+| `sysctl` | `true` | Run [`sysctl`](#sysctl) |
+| `sysctl-dirty-background-ratio` | `50` | Its `dirty-background-ratio` input |
+| `sysctl-dirty-ratio` | `80` | Its `dirty-ratio` input |
+| `sysctl-dirty-expire-seconds` | `600` | Its `dirty-expire-seconds` input |
+| `sysctl-dirty-writeback-seconds` | `600` | Its `dirty-writeback-seconds` input |
 | `git` | `true` | Run [`git`](#git) |
 | `git-checkout-workers` | `0` | Its `workers` input |
 | `apt` | `true` | Run [`apt`](#apt) |
@@ -70,7 +76,7 @@ to the disk. Azure's network disks handle that slowly. A runner never needs TRIM
 after the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.5.0
+- uses: lockyer-labs/github-actions-hacks/nodiscard@v0.6.0
 ```
 
 | Input | Default | Description |
@@ -89,6 +95,41 @@ Deleting 100,000 files of 8 KB, then `sync`, on the same VM with discard on and 
 On Azure it also cut `docker system prune` from 6–14 s to 2–3.5 s. It doesn't change how fast files are
 written, so builds and test runs that delete little see no difference.
 
+## sysctl
+
+Linux buffers file writes in RAM and flushes them to disk in the background. By default, Ubuntu starts
+flushing once dirty pages reach 10% of memory (~1.5 GB on a 16 GB runner), throttles writing processes at
+20% (~3 GB), and forces out any dirty page older than 30 seconds. Those limits protect long-lived servers
+against power loss, not throwaway runners.
+
+This action raises the dirty-page writeback limits via `sysctl` so large writes stay in memory and spill to
+disk only if the job needs the RAM for something else — like a RAM disk that cannot OOM. Files written and
+deleted during a job often never hit the disk at all.
+
+```yaml
+- uses: lockyer-labs/github-actions-hacks/sysctl@v0.6.0
+```
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `dirty-background-ratio` | `50` | Percentage of memory that can be dirty before background writeback starts (`vm.dirty_background_ratio`) |
+| `dirty-ratio` | `80` | Percentage of memory that can be dirty before writing processes are throttled (`vm.dirty_ratio`) |
+| `dirty-expire-seconds` | `600` | Seconds before dirty pages are old enough to be written to disk (`vm.dirty_expire_centisecs`) |
+| `dirty-writeback-seconds` | `600` | Seconds between kernel writeback wake-ups (`vm.dirty_writeback_centisecs`) |
+
+Writing 3 GB across 3,000 files of 1 MB and deleting them, on the same VM with `nodiscard` already on
+([run](https://github.com/lockyer-labs/runnersbench/actions/runs/48948881852)):
+
+| Machines | Default | `sysctl` | Speedup | Disk written |
+| --- | --- | --- | --- | --- |
+| AWS x64 | 4.3 s | 0.79 s | 5.4× | 934 MB → 0 MB |
+| Azure x64 | 5.0 s | 0.89 s | 5.7× | 1,104 MB → 0 MB |
+| Azure arm64 | 5.2 s | 0.75 s | 7.0× | 1,541 MB → 0 MB |
+
+On a paced 2 GB write over 40 s, disk writes dropped from 1.5–1.8 GB to 0.5 MB. Small builds that write less
+than 1.5 GB (such as compiling Redis) already fit in the default dirty budget and see little difference.
+Programs that call `fsync()` explicitly still flush to disk as usual.
+
 ## git
 
 git writes a checkout's files one at a time by default. With parallel checkout it uses several worker
@@ -96,7 +137,7 @@ processes, which suits both the many-CPU runners and Azure's network disks. This
 git's system-wide config, so `actions/checkout` and every other git command later in the job use it.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/git@v0.5.0
+- uses: lockyer-labs/github-actions-hacks/git@v0.6.0
 - uses: actions/checkout@v7
 ```
 
@@ -129,7 +170,7 @@ Restarts Docker once with up to two changes:
   but that memory is taken from the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.5.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.6.0
 ```
 
 **Turn on the RAM disk if the runner has enough memory** for your images and build layers on top of
@@ -137,7 +178,7 @@ what the job itself uses. GitHub's standard Linux runners have 16 GB. If your im
 few GB, it is the bigger win of the two:
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/docker@v0.5.0
+- uses: lockyer-labs/github-actions-hacks/docker@v0.6.0
   with:
     ram-disk: true
     ram-disk-size: 8g
@@ -190,7 +231,7 @@ AppStream metadata for software centres and the index behind `command-not-found`
 them. This action tells apt to skip them, for every `apt-get update` later in the job.
 
 ```yaml
-- uses: lockyer-labs/github-actions-hacks/apt@v0.5.0
+- uses: lockyer-labs/github-actions-hacks/apt@v0.6.0
 ```
 
 | Input | Default | Description |

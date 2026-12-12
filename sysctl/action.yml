@@ -1,0 +1,35 @@
+name: Faster kernel sysctl settings
+description: Delay kernel dirty-page writeback so large builds and caches stay in RAM instead of throttling on disk
+author: Daniel Lockyer
+branding:
+  icon: zap
+  color: yellow
+
+inputs:
+  dirty-background-ratio:
+    description: Percentage of memory that can be dirty before background writeback starts (vm.dirty_background_ratio).
+    required: false
+    default: "50"
+  dirty-ratio:
+    description: Percentage of memory that can be dirty before writing processes are throttled (vm.dirty_ratio).
+    required: false
+    default: "80"
+  dirty-expire-seconds:
+    description: Seconds before dirty pages are old enough to be written to disk (vm.dirty_expire_centisecs).
+    required: false
+    default: "600"
+  dirty-writeback-seconds:
+    description: Seconds between kernel writeback wake-ups (vm.dirty_writeback_centisecs).
+    required: false
+    default: "600"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        INPUT_DIRTY_BACKGROUND_RATIO: ${{ inputs.dirty-background-ratio }}
+        INPUT_DIRTY_RATIO: ${{ inputs.dirty-ratio }}
+        INPUT_DIRTY_EXPIRE_SECONDS: ${{ inputs.dirty-expire-seconds }}
+        INPUT_DIRTY_WRITEBACK_SECONDS: ${{ inputs.dirty-writeback-seconds }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

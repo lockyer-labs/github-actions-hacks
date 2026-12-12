@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       - run: actionlint
-      - run: shellcheck nodiscard/setup.sh docker/setup.sh apt/setup.sh git/setup.sh .github/test/check.sh .github/test/check-apt.sh .github/test/check-git.sh
+      - run: shellcheck nodiscard/setup.sh sysctl/setup.sh docker/setup.sh apt/setup.sh git/setup.sh .github/test/check.sh .github/test/check-sysctl.sh .github/test/check-apt.sh .github/test/check-git.sh
 
   linux:
     name: ${{ matrix.os }} / ram-disk ${{ matrix.ram-disk }}
@@ -87,6 +87,20 @@ jobs:
           TRACE: /tmp/checkout.trace
           CHECKOUT: next.js
 
+  sysctl:
+    name: sysctl / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./sysctl
+      - run: .github/test/check-sysctl.sh
+
   all:
     name: all / ${{ matrix.os }} / docker-ram-disk ${{ matrix.docker-ram-disk }}
     runs-on: ${{ matrix.os }}
@@ -109,6 +123,7 @@ jobs:
         env:
           DATA_ROOT: ${{ steps.hacks.outputs.docker-data-root }}
           RAM_DISK: ${{ matrix.docker-ram-disk }}
+      - run: .github/test/check-sysctl.sh
       - run: .github/test/check-apt.sh
         env:
           UBUNTU_SOURCES_ONLY: "false"
@@ -131,6 +146,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./nodiscard
+      - uses: ./sysctl
       - uses: ./docker
       - uses: ./apt
       - uses: ./git
